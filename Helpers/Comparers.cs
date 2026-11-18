@@ -1,6 +1,6 @@
 using System.Collections;
 // Making an alias so we won't have to write the full class.
-using SoundHotkey = HASCore.Soundboard.XMLSettings.SoundHotkey;
+using SoundHotkey = HASCore.Models.SoundHotkey;
 
 namespace HASCore.Helpers;
 

@@ -2,7 +2,7 @@
 // so we don't have gigantic lines of code of library imports.
 using System.ComponentModel;
 using HASCore.Helpers;
-using static HASCore.Soundboard.XMLSettings;
+using static HASCore.Models.SoundboardSettingsStore;
 
 namespace HASCore.Forms;
 

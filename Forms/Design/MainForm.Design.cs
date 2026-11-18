@@ -4,7 +4,8 @@ using System.ComponentModel;
 // Also, declaring aliases for the same reason.
 using Timer = System.Windows.Forms.Timer;
 using HASCore.Helpers;
-using static HASCore.Soundboard.XMLSettings;
+using HASCore.Models;
+using static HASCore.Models.SoundboardSettingsStore;
 
 namespace HASCore.Forms;
 
@@ -170,7 +171,7 @@ public partial class MainForm
 	internal Timer? HoldRepeatTimer;
 	/// Description
 	/// <summary>
-	///		A list view for all the <seealso cref="XMLSettings.SoundHotkey">SoundHotkey</seealso>
+	///		A list view for all the <seealso cref="SoundHotkey">SoundHotkey</seealso>
 	///		settings of the current preset.
 	/// </summary>
 	internal ListView? KeySoundsListView;

@@ -3,7 +3,7 @@ using System.Text;
 using HASCore.Helpers;
 using HASCore.Helpers.Extensions;
 using HASCore.Keyboard;
-using HASCore.Soundboard;
+using HASCore.Models;
 
 namespace HASCore.Forms;
 
@@ -245,7 +245,7 @@ public partial class AddEditHotkeyForm : Form
 				_settingsForm?.KeysLocationsListView?.Items.Add(item);
 
 				_settingsForm?.LoadXMLFilesList?.Add(
-					new XMLSettings.LoadXMLFile(
+					new LoadXMLFile(
 						keysList!,
 						locationTextBox?.Text!
 					)
@@ -270,7 +270,7 @@ public partial class AddEditHotkeyForm : Form
 				_mainForm?.KeySoundsListView?.Items[EditIndex].SubItems[1].Text = windowText;
 				_mainForm?.KeySoundsListView?.Items[EditIndex].SubItems[2].Text = locationTextBox?.Text;
 
-				_mainForm?.SoundHotkeys[EditIndex] = new XMLSettings.SoundHotkey(keysList!, windowText!, fileLocations!);
+				_mainForm?.SoundHotkeys[EditIndex] = new SoundHotkey(keysList!, windowText!, fileLocations!);
 			}
 			// Otherwise, create new entry based on the data user provided.
 			else
@@ -281,7 +281,7 @@ public partial class AddEditHotkeyForm : Form
 
 				_mainForm?.KeySoundsListView?.Items.Add(newItem);
 
-				_mainForm?.SoundHotkeys.Add(new XMLSettings.SoundHotkey(keysList!, windowText!, fileLocations!));
+				_mainForm?.SoundHotkeys.Add(new SoundHotkey(keysList!, windowText!, fileLocations!));
 			}
 
 			// Sorting the items in the KeySoundsListView.

@@ -1,12 +1,17 @@
 ﻿using System.Media;
 using System.Diagnostics;
+using System.Xml.Linq;
 using NAudio.Wave;
 using HASCore.Helpers;
 using HASCore.Keyboard;
+using HASCore.Models;
 using HASCore.Soundboard;
 // Declaring the using statement so we don't have to always prepend
 // 'XMLSettings' to an already static fields of the class.
 using static HASCore.Soundboard.XMLSettings;
+// Declaring the using statement so we don't have to always prepend
+// 'SoundboardSettingsStore' to its static members.
+using static HASCore.Models.SoundboardSettingsStore;
 
 namespace HASCore.Forms;
 
@@ -98,6 +103,20 @@ public partial class MainForm : Form
 	///		The hotkey that is currently being held (used for repeat functionality).
 	/// </summary>
 	private SoundHotkey? _currentHoldHotkey;
+
+	/// Description
+	/// <summary>
+	///		Flag indicating whether the device combo boxes are being repopulated.
+	/// </summary>
+	/// 
+	/// Additional information
+	/// <remarks>
+	///		While the lists are rebuilt, the combo boxes raise
+	///		<see cref="ComboBox.SelectedIndexChanged"/> for every intermediate
+	///		selection (including of no selection at all), which must not restart
+	///		the audio devices. The handlers check this flag and ignore such events.
+	/// </remarks>
+	private Boolean _suppressDeviceEvents = false;
 
 	#endregion
 
@@ -323,10 +342,13 @@ public partial class MainForm : Form
 	{
 		try
 		{
-			// If the index of the selected playback device isn't null
-			// try to initialize the audio playback engine.
-			if (playbackDevicesComboBox?.SelectedIndex is not null)
-				AudioPlaybackEngine.Instance.Init(playbackDevicesComboBox.SelectedIndex);
+			// Getting the index of the selected playback device; the list
+			// may be empty when no audio output devices are available.
+			Int32 selectedIndex = playbackDevicesComboBox?.SelectedIndex ?? -1;
+
+			// If a valid device is selected, try to initialize the audio playback engine.
+			if (selectedIndex >= 0)
+				AudioPlaybackEngine.Instance.Init(selectedIndex);
 
 			// Otherwise throw the error that we try to reference a null.
 			else throw new NullReferenceException("No audio device has been selected");
@@ -409,27 +431,44 @@ public partial class MainForm : Form
 	/// <remarks>
 	///		Uses NAudio's <see cref="WaveOut.GetCapabilities"/> and <see cref="WaveIn.GetCapabilities"/>
 	///		to enumerate devices. The loopback list includes an empty entry at index 0.
-	///		If an error occurs, a message box is shown.
+	///		The previously selected devices are restored by name when they are still
+	///		available, otherwise the first entry is selected. If an error occurs, a
+	///		message box is shown.
 	/// </remarks>
 	private void LoadSoundDevices()
 	{
 		try
 		{
 			// Comboboxes should be initialized by now, but we check just in case.
-			if (playbackDevicesComboBox?.Items is not null
-				&& loopbackDevicesComboBox?.Items is not null)
+			if (playbackDevicesComboBox?.Items is null
+				|| loopbackDevicesComboBox?.Items is null)
+				throw new NullReferenceException("Lists haven't been initialized");
+
+			// Remembering the current choice, so rebuilding the lists doesn't
+			// silently reset the selection to the first entry. When nothing is
+			// selected yet, the device persisted in the settings is used instead.
+			String? selectedPlayback = playbackDevicesComboBox.SelectedItem as String
+				?? CurrentSettings.LastPlaybackDevice;
+			String? selectedLoopback = loopbackDevicesComboBox.SelectedItem as String
+				?? CurrentSettings.LastLoopbackDevice;
+
+			List<WaveOutCapabilities> playbackSources = [];
+			List<WaveInCapabilities> loopbackSources = [];
+
+			// Iterating through audio devices and 
+			// adding them to their respective lists.
+			for (Int32 i = 0; i < WaveOut.DeviceCount; i++)
+				playbackSources.Add(WaveOut.GetCapabilities(i));
+
+			for (Int32 i = 0; i < WaveIn.DeviceCount; i++)
+				loopbackSources.Add(WaveIn.GetCapabilities(i));
+
+			// Suppressing the change handlers while the lists are rebuilt,
+			// otherwise every intermediate selection would restart the devices.
+			_suppressDeviceEvents = true;
+
+			try
 			{
-				List<WaveOutCapabilities> playbackSources = [];
-				List<WaveInCapabilities> loopbackSources = [];
-
-				// Iterating through audio devices and 
-				// adding them to their respective lists.
-				for (Int32 i = 0; i < WaveOut.DeviceCount; i++)
-					playbackSources.Add(WaveOut.GetCapabilities(i));
-
-				for (Int32 i = 0; i < WaveIn.DeviceCount; i++)
-					loopbackSources.Add(WaveIn.GetCapabilities(i));
-				
 				// Clearing the list of items inside the comboboxes.
 				playbackDevicesComboBox.Items.Clear();
 				loopbackDevicesComboBox.Items.Clear();
@@ -437,21 +476,22 @@ public partial class MainForm : Form
 				// Adding the playback devices from audio devices capabilities list.
 				foreach (WaveOutCapabilities source in playbackSources)
 					playbackDevicesComboBox.Items.Add(source.ProductName);
-				
-				// Setting the index if there are any items.
-				if (playbackDevicesComboBox.Items.Count > 0)
-					playbackDevicesComboBox.SelectedIndex = 0;
 
-				// And adding an empty entry.
+				// And adding an empty entry so loopback can be turned off by picking it.
 				loopbackDevicesComboBox.Items.Add(String.Empty);
 
 				// Doing the same for loopback devices.
 				foreach (WaveInCapabilities source in loopbackSources)
 					loopbackDevicesComboBox.Items.Add(source.ProductName);
 
-				loopbackDevicesComboBox.SelectedIndex = 0;
+				// Restoring the previous selection instead of always using the first entry.
+				SelectDevice(playbackDevicesComboBox, selectedPlayback);
+				SelectDevice(loopbackDevicesComboBox, selectedLoopback);
 			}
-			else throw new NullReferenceException("Lists haven't been initialized");
+			finally
+			{
+				_suppressDeviceEvents = false;
+			}
 		}
 		catch (Exception ex)
 		{
@@ -465,6 +505,30 @@ public partial class MainForm : Form
 				icon: MessageBoxIcon.Error
 			);
 		}
+	}
+
+	/// Description
+	/// <summary>
+	///		Selects the device with the specified name in the given combo box.
+	/// </summary>
+	/// 
+	/// Parameters
+	/// <param name="comboBox">The combo box whose selection is updated.</param>
+	/// <param name="deviceName">The name of the device to select, or <c>null</c> if unknown.</param>
+	/// 
+	/// Additional information
+	/// <remarks>
+	///		When <paramref name="deviceName"/> is not present in the list - for example
+	///		because the device was disconnected - the first entry is selected instead.
+	/// </remarks>
+	private static void SelectDevice(ComboBox comboBox, String? deviceName)
+	{
+		if (comboBox.Items.Count == 0) return;
+
+		if (!String.IsNullOrEmpty(deviceName) && comboBox.Items.Contains(deviceName))
+			comboBox.SelectedItem = deviceName;
+		else
+			comboBox.SelectedIndex = 0;
 	}
 
 	#endregion
@@ -658,7 +722,33 @@ public partial class MainForm : Form
 	/// </remarks>
 	private void LoadXMLFile(String path)
 	{
-		if (ReadXML(typeof(Settings), path) is Settings settings
+		// This method can be reached from the low-level keyboard hook callback and may show a
+		// migration prompt, so its body must always run on the UI thread.
+		if (InvokeRequired)
+		{
+			BeginInvoke(new Action(() => LoadXMLFile(path)));
+			return;
+		}
+
+		Settings? settings;
+
+		// Legacy files are migrated in memory first; current files are deserialized directly.
+		if (HotkeyFormatMigrator.FileContainsLegacyGenericModifiers(path))
+		{
+			XDocument? document = HotkeyFormatMigrator.LoadAndMigrateXml(path);
+
+			// The user declined to convert a legacy settings file; cancel loading it.
+			if (document is null) return;
+
+			settings = ReadXML(typeof(Settings), document) as Settings;
+		}
+		else
+		{
+			// Reading the file and casting it as Settings object.
+			settings = ReadXML(typeof(Settings), path) as Settings;
+		}
+
+		if (settings is not null
 			&& settings.SoundHotkeys is not null
 			&& settings.SoundHotkeys.Count > 0)
 		{
@@ -1039,11 +1129,26 @@ public partial class MainForm : Form
 	/// Parameters
 	/// <param name="sender">The source of the event.</param>
 	/// <param name="e">An <see cref="EventArgs"/> that contains event data.</param>
+	/// 
+	/// Additional information
+	/// <remarks>
+	///		Releases the audio devices before the lists are rebuilt, so they can be
+	///		reopened cleanly, and then reapplies the selection, because the reload
+	///		suppresses the combo box change handlers.
+	/// </remarks>
 	private void ReloadDevicesButton_Click(Object? sender, EventArgs? e)
 	{
 		StopPlayback();
 		StopLoopback();
 		LoadSoundDevices();
+
+		// The reload suppressed the change handlers, so the engine
+		// has to be reinitialized with the restored selection.
+		InitAudioPlaybackEngine();
+
+		// Also restarting the loopback when it is in use.
+		if (enableCheckBox?.Checked == true && loopbackDevicesComboBox?.SelectedIndex > 0)
+			StartLoopback();
 	}
 
 	/// Description
@@ -1136,21 +1241,20 @@ public partial class MainForm : Form
 	/// 
 	/// Additional information
 	/// <remarks>
-	///		Updates the loopback device selection and restarts loopback if the soundboard is enabled.
-	///		Saves the selected device to <see cref="CurrentSettings"/>.
+	///		Releases the loopback streams first, so the capture device is free to be
+	///		reopened, and then restarts loopback if the soundboard is enabled and a
+	///		real capture device has been selected. Selecting the empty entry stops
+	///		the loopback. Saves the selected device to <see cref="CurrentSettings"/>.
 	/// </remarks>
 	private void LoopbackDevicesComboBox_SelectedIndexChanged(Object? sender, EventArgs? e)
 	{
-		if (loopbackDevicesComboBox?.SelectedIndex > 0)
-		{
-			if (enableCheckBox?.Checked == true)
-			{
-				if (String.IsNullOrEmpty(loopbackDevicesComboBox.SelectedItem?.ToString())) StopLoopback();
-				else StartLoopback();
-			}
-			else
-				StopLoopback();
-		}
+		// Ignoring the events raised while the device lists are being rebuilt.
+		if (_suppressDeviceEvents) return;
+
+		StopLoopback();
+
+		if (loopbackDevicesComboBox?.SelectedIndex > 0 && enableCheckBox?.Checked == true)
+			StartLoopback();
 
 		CurrentSettings.LastLoopbackDevice = loopbackDevicesComboBox?.SelectedItem as String;
 		SaveSoundboardSettingsXML();
@@ -1167,16 +1271,24 @@ public partial class MainForm : Form
 	/// 
 	/// Additional information
 	/// <remarks>
-	///		Restarts loopback, stops all sounds, reinitializes the audio engine,
-	///		and saves the selected device to <see cref="CurrentSettings"/>.
+	///		Releases both the playback sounds and the loopback streams before the
+	///		engine is reinitialized, otherwise the new output device may still be
+	///		reported as being in use and the change would not take effect. Loopback
+	///		is then restarted on the new output device, when it is in use.
+	///		Saves the selected device to <see cref="CurrentSettings"/>.
 	/// </remarks>
 	private void PlaybackDevicesComboBox_SelectedIndexChanged(Object? sender, EventArgs? e)
 	{
-		if (_loopbackWaveOut != null && _loopbackSourceStream != null && enableCheckBox?.Checked == true)
-			StartLoopback();
+		// Ignoring the events raised while the device lists are being rebuilt.
+		if (_suppressDeviceEvents) return;
 
 		StopPlayback();
+		StopLoopback();
 		InitAudioPlaybackEngine();
+
+		// Restarting the loopback, so its output also moves to the new device.
+		if (enableCheckBox?.Checked == true && loopbackDevicesComboBox?.SelectedIndex > 0)
+			StartLoopback();
 
 		CurrentSettings.LastPlaybackDevice = playbackDevicesComboBox?.SelectedItem as String;
 		SaveSoundboardSettingsXML();

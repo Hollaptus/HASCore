@@ -2,6 +2,7 @@
 using HASCore.Helpers;
 using HASCore.Helpers.Extensions;
 using HASCore.Keyboard;
+using HASCore.Models;
 // Declaring the using statement so we don't have to always prepend
 // 'XMLSettings' to the static members of the class.
 using static HASCore.Soundboard.XMLSettings;
@@ -28,7 +29,7 @@ public partial class TextToSpeechForm : Form
 	/// Description
 	/// <summary>
 	///		Reference to the owning <see cref="MainForm"/>, used to add newly
-	///		created TTS hotkeys to its <see cref="XMLSettings.SoundHotkey"/>
+	///		created TTS hotkeys to its <see cref="SoundHotkey"/>
 	///		collection and refresh the key sounds list view.
 	/// </summary>
 	private MainForm? _mainForm;

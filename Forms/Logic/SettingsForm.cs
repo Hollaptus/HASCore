@@ -1,10 +1,13 @@
 ﻿using HASCore.Helpers;
 using HASCore.Helpers.Extensions;
 using HASCore.Keyboard;
-using HASCore.Soundboard;
+using HASCore.Models;
 // Declaring the using statement so we don't have to always prepend
 // 'XMLSettings' to an already static fields of the class.
 using static HASCore.Soundboard.XMLSettings;
+// Declaring the using statement so we don't have to always prepend
+// 'SoundboardSettingsStore' to its static members.
+using static HASCore.Models.SoundboardSettingsStore;
 
 namespace HASCore.Forms;
 
@@ -376,8 +379,8 @@ public partial class SettingsForm : Form
 				CurrentSettings.RepeatOnHold			= repeatOnHoldCheckBox?.Checked ?? false;
 				CurrentSettings.DelayInMs				= (Int32)(holdDelayNumeric?.Value ?? DefaultHoldDelayInMs);
 
-				// Calling the procedure to save changes.
-				SaveSoundboardSettingsXML();
+				// Calling the procedure to save changes (explicit save overrides the blocked auto-save).
+				SaveSoundboardSettingsXML(force: true);
 
 				// After we completed all the changes, close the form.
 				this.Close();
